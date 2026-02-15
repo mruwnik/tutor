@@ -3,6 +3,9 @@
             [re-frame.core :as rf]
             [tutor.events]
             [tutor.subs]
+            [tutor.fx.storage]
+            [tutor.fx.idb]
+            [tutor.fx.rtc]
             [tutor.views.app :as app]))
 
 (defn mount-root []

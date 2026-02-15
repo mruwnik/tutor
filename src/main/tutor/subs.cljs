@@ -41,9 +41,9 @@
 
 (rf/reg-sub
  :vocab-for-profile
- :<- [:active-profile-id]
- (fn [profile-id [_ db]]
-   (get-in db [:vocab :by-profile profile-id] [])))
+ (fn [db _]
+   (let [profile-id (get-in db [:global :active-profile-id])]
+     (get-in db [:vocab :by-profile profile-id] []))))
 
 ;; -- UI --
 (rf/reg-sub :ui (fn [db _] (:ui db)))
