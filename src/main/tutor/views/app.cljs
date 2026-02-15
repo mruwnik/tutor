@@ -32,7 +32,6 @@
 (defn root []
   (let [app-state @(rf/subscribe [:app-state])]
     (case app-state
-      :needs-setup [setup/setup-wizard]
       :ready       [:<>
                     [:div.app-container
                      [top-bar]
@@ -40,4 +39,5 @@
                      [blackboard/blackboard-panel]
                      [bottom-bar]]
                     [settings/settings-modal]
-                    [vocab/vocab-panel]])))
+                    [vocab/vocab-panel]]
+      [setup/setup-wizard])))

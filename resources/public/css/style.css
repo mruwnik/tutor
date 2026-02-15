@@ -220,6 +220,31 @@ body {
   overflow-x: auto;
 }
 
+.md-content .mermaid {
+  text-align: center;
+  margin: 0.5rem 0;
+}
+
+.md-content .mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-error {
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  padding: 0.5rem;
+  background: var(--bg-elevated);
+  border-radius: var(--radius);
+}
+
+.chart-container {
+  max-width: 100%;
+  margin: 0.5rem 0;
+}
+
 /* Bottom bar spanning both columns */
 .bottom-bar {
   grid-column: 1 / -1;
@@ -353,6 +378,48 @@ textarea { resize: vertical; min-height: 80px; }
 
 .profile-editor { margin-top: 1rem; }
 
+.profile-scroll {
+  max-height: 50vh;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+/* Tool toggles */
+.tool-toggles {
+  margin-top: 0.5rem;
+}
+
+.tool-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+}
+
+.tool-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  cursor: pointer;
+}
+
+.tool-toggle input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--accent);
+}
+
+.tool-name {
+  font-size: 0.85rem;
+  font-family: monospace;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.tool-desc {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .profile-actions {
   display: flex;
   gap: 0.5rem;
@@ -375,13 +442,119 @@ textarea { resize: vertical; min-height: 80px; }
   font-family: monospace;
 }
 
+.mcp-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.mcp-auth {
+  font-size: 0.75rem;
+  color: var(--success);
+  white-space: nowrap;
+}
+
 .mcp-add {
   display: flex;
   gap: 0.5rem;
   margin-top: 0.5rem;
+  align-items: flex-start;
 }
 
-.mcp-add input { flex: 1; }
+.mcp-add-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1;
+}
+
+.mcp-add-fields input { width: 100%; }
+
+.mcp-entry {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.mcp-entry:last-of-type { border-bottom: none; }
+
+.mcp-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.mcp-status {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.mcp-status-warn {
+  font-size: 0.75rem;
+  color: #e0a030;
+}
+
+.mcp-status-error {
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.mcp-auth-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding: 0.4rem 0;
+}
+
+.mcp-auth-section {
+  margin-top: 0.4rem;
+  padding: 0.4rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.mcp-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.mcp-token-fallback {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.mcp-token-fallback input {
+  flex: 1;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.mcp-tools {
+  margin-top: 0.4rem;
+  padding: 0.3rem 0;
+}
+
+.mcp-tools summary, .mcp-token-section summary {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.2rem 0;
+}
+
+.mcp-token-section {
+  margin-top: 0.3rem;
+}
+
+.mcp-token-section .mcp-auth-section {
+  margin-top: 0.3rem;
+}
+
+.mcp-tools .tool-toggle {
+  padding-left: 0.5rem;
+}
 
 /* Vocab sidebar */
 .vocab-overlay {

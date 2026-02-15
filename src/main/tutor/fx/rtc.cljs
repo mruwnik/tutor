@@ -1,17 +1,24 @@
 (ns tutor.fx.rtc
   (:require [re-frame.core :as rf]))
 
-(defn- fetch-ephemeral-token [api-key session-config]
-  (-> (js/fetch "https://api.openai.com/v1/realtime/client_secrets"
+(defn- check-response [response]
+  (if (.-ok response)
+    response
+    (-> (.text response)
+        (.then (fn [body]
+                 (throw (js/Error. (str "API " (.-status response) ": " body))))))))
+
+(defn- fetch-ephemeral-token [api-key model voice]
+  (-> (js/fetch "https://api.openai.com/v1/realtime/sessions"
                 #js {:method "POST"
                      :headers #js {"Authorization" (str "Bearer " api-key)
                                    "Content-Type" "application/json"}
                      :body (js/JSON.stringify
-                            (clj->js {:session (merge {:type "realtime"
-                                                       :model "gpt-realtime"}
-                                                      session-config)}))})
+                            (clj->js {:model model
+                                      :voice (or voice "verse")}))})
+      (.then check-response)
       (.then #(.json %))
-      (.then #(.-value %))))
+      (.then (fn [^js data] (.. data -client_secret -value)))))
 
 (defn- setup-peer-connection [ephemeral-token session-config on-event on-connected on-error]
   (let [pc (js/RTCPeerConnection.)
@@ -31,7 +38,7 @@
                  (let [dc (.createDataChannel pc "oai-events")]
                    (set! (.-onopen dc)
                          (fn [_]
-                           ;; Send session config once channel is open
+                           ;; Send full session config once channel is open
                            (.send dc (js/JSON.stringify
                                       (clj->js {:type "session.update"
                                                 :session session-config})))
@@ -47,11 +54,12 @@
                  (-> (.createOffer pc)
                      (.then (fn [offer]
                               (.setLocalDescription pc offer)
-                              (js/fetch "https://api.openai.com/v1/realtime/calls"
+                              (js/fetch (str "https://api.openai.com/v1/realtime?model=" (:model session-config))
                                         #js {:method "POST"
                                              :body (.-sdp offer)
                                              :headers #js {"Authorization" (str "Bearer " ephemeral-token)
                                                            "Content-Type" "application/sdp"}})))
+                     (.then check-response)
                      (.then #(.text %))
                      (.then (fn [sdp]
                               (.setRemoteDescription pc #js {:type "answer" :sdp sdp}))))))
@@ -60,7 +68,7 @@
 (rf/reg-fx
  :rtc/connect
  (fn [{:keys [api-key session-config]}]
-   (-> (fetch-ephemeral-token api-key session-config)
+   (-> (fetch-ephemeral-token api-key (:model session-config) (:voice session-config))
        (.then (fn [token]
                 (setup-peer-connection
                  token

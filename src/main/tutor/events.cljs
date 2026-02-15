@@ -81,10 +81,19 @@
 (rf/reg-event-fx
  :profile/switch
  (fn [{:keys [db]} [_ profile-id]]
-   {:db (assoc-in db [:global :active-profile-id] profile-id)
+   {:db (-> db
+            (assoc-in [:global :active-profile-id] profile-id)
+            (assoc :conversation {:items [] :is-speaking false :is-responding false})
+            (assoc-in [:board :sections] []))
     :dispatch-n [[:persist!]
                  [:disconnect]
                  [:vocab/load-for-profile profile-id]]}))
+
+(rf/reg-event-fx
+ :global/update
+ (fn [{:keys [db]} [_ k v]]
+   {:db (assoc-in db [:global k] v)
+    :dispatch [:persist!]}))
 
 (rf/reg-event-fx
  :global/update-api-key
@@ -107,11 +116,12 @@
          profile {:id id
                   :name name
                   :api-key nil
-                  :voice "marin"
+                  :voice nil
                   :topic (or topic language "")
                   :speed "normal"
                   :system-prompt (or custom-prompt "")
                   :mcp-servers []
+                  :disabled-tools #{}
                   :user-level nil
                   :created-at (.toISOString (js/Date.))}]
      {:db (-> db
@@ -126,20 +136,26 @@
  (fn [{:keys [db]} _]
    (let [profile (get-in db [:profiles (get-in db [:global :active-profile-id])])
          api-key (or (:api-key profile) (get-in db [:global :api-key]))
+         model (or (:model profile) (get-in db [:global :model]) "gpt-realtime")
          due (srs/due-words (get-in db [:vocab :by-profile (:id profile)] []))
          instructions (prompt/build-system-prompt profile due)
-         session-config {:type "realtime"
-                         :model "gpt-realtime"
-                         :output_modalities ["audio"]
-                         :audio {:output {:voice (:voice profile)}
-                                 :input {:turn_detection {:type "semantic_vad"}}}
+         disabled (or (:disabled-tools profile) #{})
+         enabled-tools (vec (remove #(disabled (:name %)) (tools/all-tool-definitions)))
+         session-config {:model model
+                         :modalities ["audio" "text"]
+                         :voice (or (:voice profile) (get-in db [:global :voice]) "verse")
+                         :input_audio_transcription {:model "whisper-1"}
+                         :turn_detection {:type "semantic_vad"}
                          :instructions instructions
-                         :tools (tools/all-tool-definitions)
+                         :tools enabled-tools
                          :tool_choice "auto"}
          session-config (if (seq (:mcp-servers profile))
                           (assoc session-config
-                                 :mcp_servers (mapv (fn [url] {:url url})
-                                                    (:mcp-servers profile)))
+                                 :mcp_servers
+                                 (mapv (fn [{:keys [url token]}]
+                                         (cond-> {:url url}
+                                           token (assoc :client_secret token)))
+                                       (:mcp-servers profile)))
                           session-config)]
      {:db (assoc-in db [:session :status] :connecting)
       :rtc/connect {:api-key api-key
@@ -180,7 +196,9 @@
      "input_audio_buffer.speech_started"        {:db (assoc-in db [:conversation :is-speaking] true)}
      "input_audio_buffer.speech_stopped"        {:db (assoc-in db [:conversation :is-speaking] false)}
      "response.created"                         {:db (assoc-in db [:conversation :is-responding] true)}
-     "response.output_audio_transcript.delta"   {:dispatch [:transcript-delta event]}
+     "response.audio_transcript.delta"          {:dispatch [:transcript-delta event]}
+     "conversation.item.input_audio_transcription.completed"
+     {:dispatch [:user-transcript event]}
      "response.done"                            {:dispatch [:response-done event]}
      "error"                                    {:dispatch [:rtc/error (get-in event [:error :message] "Unknown error")]}
      {})))
@@ -200,6 +218,17 @@
                   {:id (str (random-uuid))
                    :role :assistant
                    :transcript (or delta "")
+                   :timestamp (js/Date.)})))))
+
+(rf/reg-event-db
+ :user-transcript
+ (fn [db [_ event]]
+   (let [transcript (:transcript event)]
+     (when (seq transcript)
+       (update-in db [:conversation :items] conj
+                  {:id (str (random-uuid))
+                   :role :user
+                   :transcript transcript
                    :timestamp (js/Date.)})))))
 
 (rf/reg-event-fx
@@ -236,6 +265,7 @@
      "board_write"        {:dispatch [:board/write args call-id]}
      "board_section"      {:dispatch [:board/section args call-id]}
      "board_clear"        {:dispatch [:board/clear args call-id]}
+     "board_chart"        {:dispatch [:board/chart args call-id]}
      "record_vocabulary"  {:dispatch [:vocab/record args call-id]}
      "mark_reviewed"      {:dispatch [:vocab/mark-reviewed args call-id]}
      "set_user_level"     {:dispatch [:level/set args call-id]}
@@ -278,6 +308,22 @@
               (update-in db [:board :sections]
                          (fn [ss] (vec (remove #(= section (:name %)) ss))))
               (assoc-in db [:board :sections] []))]
+     (merge {:db db} (send-tool-result db call-id {:status "ok"})))))
+
+(rf/reg-event-fx
+ :board/chart
+ (fn [{:keys [db]} [_ args call-id]]
+   (let [section-name (:section args)
+         chart-data (dissoc args :section)
+         entry {:name section-name :chart chart-data}
+         sections (get-in db [:board :sections])
+         db (if section-name
+              (let [idx (some (fn [[i s]] (when (= section-name (:name s)) i))
+                              (map-indexed vector sections))]
+                (if idx
+                  (assoc-in db [:board :sections idx] entry)
+                  (update-in db [:board :sections] conj entry)))
+              (update-in db [:board :sections] conj entry))]
      (merge {:db db} (send-tool-result db call-id {:status "ok"})))))
 
 ;; -- Vocabulary Tools --
@@ -324,3 +370,5 @@
       {:db (assoc-in db [:profiles profile-id :user-level] level)
        :dispatch [:persist!]}
       (send-tool-result db call-id {:status "ok" :level level})))))
+
+

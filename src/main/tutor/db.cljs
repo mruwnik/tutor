@@ -4,16 +4,20 @@
   {:id nil
    :name ""
    :api-key nil
-   :voice "marin"
+   :voice nil
+   :model nil
    :topic ""
    :speed "normal"
    :system-prompt ""
-   :mcp-servers []
+   :mcp-servers []           ; [{:url "..." :token nil}]
+   :disabled-tools #{}       ; set of tool name strings to exclude
    :user-level nil
    :created-at nil})
 
 (def default-db
   {:global {:api-key nil
+            :voice "verse"
+            :model "gpt-realtime"
             :active-profile-id nil}
    :profiles {}
    :session {:status :disconnected

@@ -36,6 +36,10 @@
 (def tool-instructions
   (str "\n\nTool usage:"
        "\n- Use board_write/board_section to show content on the blackboard."
+       "\n  The blackboard renders markdown, LaTeX math ($inline$ and $$display$$),"
+       "\n  and mermaid diagrams (```mermaid for flowcharts, sequence, state, ER, mindmaps)."
+       "\n- Use board_chart for x-y plots, scatter plots, bar charts, line graphs, etc."
+       "\n  Pass structured data (type, labels, datasets) — not code."
        "\n- Use board_clear to clear the board or a section."
        "\n- Use record_vocabulary when introducing words worth remembering."
        "\n- Use mark_reviewed when the student successfully uses a review word."

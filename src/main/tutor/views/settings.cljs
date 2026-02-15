@@ -1,9 +1,15 @@
 (ns tutor.views.settings
   (:require [reagent.core :as r]
-            [re-frame.core :as rf]))
+            [re-frame.core :as rf]
+            [tutor.util.tools :as tools]))
 
 (def voice-options
   ["alloy" "ash" "ballad" "coral" "echo" "sage" "shimmer" "verse" "marin" "cedar"])
+
+(def model-options
+  [["gpt-realtime"       "gpt-realtime — smartest, GA"]
+   ["gpt-realtime-mini"  "gpt-realtime-mini — fast & cheap"]
+   ["gpt-4o-realtime-preview-2024-12-17" "gpt-4o-realtime-preview — legacy (deprecated)"]])
 
 (def speed-options
   [["slow" "Slow — clear and deliberate"]
@@ -11,27 +17,56 @@
    ["fast" "Fast — natural native speed"]])
 
 (defn mcp-server-list [servers on-change]
-  (let [new-url (r/atom "")]
+  (let [new-server (r/atom {:url "" :token ""})]
     (fn [servers on-change]
       [:div.mcp-servers
-       [:label.label "MCP Server URLs"]
-       (for [[idx url] (map-indexed vector servers)]
+       [:label.label "MCP Servers"]
+       (for [[idx {:keys [url token]}] (map-indexed vector servers)]
          ^{:key idx}
          [:div.mcp-row
-          [:span.mcp-url url]
+          [:div.mcp-info
+           [:span.mcp-url url]
+           (when token [:span.mcp-auth "authenticated"])]
           [:button.secondary.small
            {:on-click #(on-change (vec (concat (subvec servers 0 idx)
                                                (subvec servers (inc idx)))))}
-           "x"]])
+           "\u00d7"]])
        [:div.mcp-add
-        [:input {:type "text"
-                 :placeholder "https://your-mcp-server.example.com"
-                 :value @new-url
-                 :on-change #(reset! new-url (.. % -target -value))}]
-        [:button.secondary {:on-click #(when (seq @new-url)
-                                         (on-change (conj servers @new-url))
-                                         (reset! new-url ""))}
+        [:div.mcp-add-fields
+         [:input {:type "text"
+                  :placeholder "https://your-mcp-server.example.com"
+                  :value (:url @new-server)
+                  :on-change #(swap! new-server assoc :url (.. % -target -value))}]
+         [:input {:type "password"
+                  :placeholder "Auth token (optional)"
+                  :value (:token @new-server)
+                  :on-change #(swap! new-server assoc :token (.. % -target -value))}]]
+        [:button.secondary
+         {:on-click #(when (seq (:url @new-server))
+                       (let [entry (cond-> {:url (:url @new-server)}
+                                     (seq (:token @new-server))
+                                     (assoc :token (:token @new-server)))]
+                         (on-change (conj servers entry))
+                         (reset! new-server {:url "" :token ""})))}
          "Add"]]])))
+
+(defn tool-toggles [profile-id disabled-tools]
+  [:div.tool-toggles
+   [:label.label "Tools"]
+   [:p.tool-hint "Disable tools you don't want the model to use."]
+   (for [tool (tools/all-tool-definitions)]
+     (let [tname (:name tool)
+           disabled? (contains? disabled-tools tname)]
+       ^{:key tname}
+       [:label.tool-toggle
+        [:input {:type "checkbox"
+                 :checked (not disabled?)
+                 :on-change #(let [new-set (if disabled?
+                                             (disj disabled-tools tname)
+                                             (conj (or disabled-tools #{}) tname))]
+                               (rf/dispatch [:profile/update profile-id :disabled-tools new-set]))}]
+        [:span.tool-name tname]
+        [:span.tool-desc (:description tool)]]))])
 
 (defn profile-editor [profile-id]
   (let [profile @(rf/subscribe [:profiles])
@@ -54,11 +89,23 @@
          (for [[val label] speed-options]
            ^{:key val} [:option {:value val} label])]]
        [:div.field
-        [:label.label "Voice"]
-        [:select {:value (:voice p)
-                  :on-change #(rf/dispatch [:profile/update profile-id :voice (.. % -target -value)])}
+        [:label.label "Voice Override (optional)"]
+        [:select {:value (or (:voice p) "")
+                  :on-change #(let [v (.. % -target -value)]
+                                (rf/dispatch [:profile/update profile-id :voice
+                                              (when (seq v) v)]))}
+         [:option {:value ""} "Use global default"]
          (for [v voice-options]
            ^{:key v} [:option {:value v} v])]]
+       [:div.field
+        [:label.label "Model Override (optional)"]
+        [:select {:value (or (:model p) "")
+                  :on-change #(let [v (.. % -target -value)]
+                                (rf/dispatch [:profile/update profile-id :model
+                                              (when (seq v) v)]))}
+         [:option {:value ""} "Use global default"]
+         (for [[val label] model-options]
+           ^{:key val} [:option {:value val} label])]]
        [:div.field
         [:label.label "Custom Instructions"]
         [:textarea {:value (:system-prompt p)
@@ -71,6 +118,7 @@
                  :on-change #(let [v (.. % -target -value)]
                                (rf/dispatch [:profile/update profile-id :api-key
                                              (when (seq v) v)]))}]]
+       [tool-toggles profile-id (or (:disabled-tools p) #{})]
        [mcp-server-list
         (:mcp-servers p)
         #(rf/dispatch [:profile/update profile-id :mcp-servers %])]
@@ -99,7 +147,19 @@
               [:label.label "Global API Key"]
               [:input {:type "password"
                        :value (:api-key global)
-                       :on-change #(rf/dispatch [:global/update-api-key (.. % -target -value)])}]]
+                       :on-change #(rf/dispatch [:global/update :api-key (.. % -target -value)])}]]
+             [:div.field
+              [:label.label "Default Voice"]
+              [:select {:value (or (:voice global) "verse")
+                        :on-change #(rf/dispatch [:global/update :voice (.. % -target -value)])}
+               (for [v voice-options]
+                 ^{:key v} [:option {:value v} v])]]
+             [:div.field
+              [:label.label "Default Model"]
+              [:select {:value (or (:model global) "gpt-realtime")
+                        :on-change #(rf/dispatch [:global/update :model (.. % -target -value)])}
+               (for [[val label] model-options]
+                 ^{:key val} [:option {:value val} label])]]
              [:hr]
              [:h3 "Profiles"]
              [:div.profile-tabs
@@ -112,8 +172,9 @@
                {:on-click #(rf/dispatch [:setup/create-profile
                                          {:name "New Profile" :topic ""}])}
                "+"]]
-             (when @editing
-               [profile-editor @editing])
+             [:div.profile-scroll
+              (when @editing
+                [profile-editor @editing])]
              [:div.profile-actions
               [:button.secondary
                {:on-click #(when (not= @editing active-id)
@@ -124,4 +185,3 @@
                              (rf/dispatch [:profile/delete @editing])
                              (reset! editing (first (keys (dissoc profiles @editing)))))}
                "Delete Profile"]]]]])))))
-

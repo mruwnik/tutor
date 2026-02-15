@@ -3,10 +3,10 @@
 (def board-write
   {:type "function"
    :name "board_write"
-   :description "Write content to the blackboard visible to the student. Supports markdown for formatting tables, lists, headers, emphasis."
+   :description "Write content to the blackboard visible to the student. Supports markdown (tables, lists, headers, emphasis), LaTeX math ($inline$ and $$display$$), and mermaid diagrams (```mermaid code blocks for flowcharts, sequence diagrams, state diagrams, ER diagrams, mindmaps). For x-y plots and charts, use board_chart instead."
    :parameters {:type "object"
                 :properties {:content {:type "string"
-                                       :description "Markdown content to display"}
+                                       :description "Markdown content. Supports LaTeX math ($inline$ or $$display$$) and mermaid (```mermaid for flowcharts, sequence, state, ER, mindmap). Use board_chart for x-y plots."}
                              :section {:type "string"
                                        :description "Optional named section to append to"}}
                 :required ["content"]}})
@@ -19,7 +19,7 @@
                 :properties {:name {:type "string"
                                     :description "Section name (e.g. 'conjugation', 'examples')"}
                              :content {:type "string"
-                                       :description "Markdown content for this section"}}
+                                       :description "Markdown content for this section. Supports LaTeX math and mermaid (flowcharts, sequence, state, ER, mindmap). Use board_chart for x-y plots."}}
                 :required ["name" "content"]}})
 
 (def board-clear
@@ -67,8 +67,37 @@
                                      :description "Brief notes on strengths and weaknesses"}}
                 :required ["level"]}})
 
+(def board-chart
+  {:type "function"
+   :name "board_chart"
+   :description "Display a chart or graph on the blackboard. Use for x-y plots, scatter plots, bar charts, line graphs, etc. Data is passed as structured JSON, not code."
+   :parameters {:type "object"
+                :properties {:type {:type "string"
+                                    :enum ["line" "bar" "scatter" "pie" "doughnut" "radar" "bubble"]
+                                    :description "Chart type"}
+                             :title {:type "string"
+                                     :description "Chart title"}
+                             :labels {:type "array"
+                                      :items {:type "string"}
+                                      :description "X-axis labels (for line, bar). Omit for scatter/bubble."}
+                             :datasets {:type "array"
+                                        :items {:type "object"
+                                                :properties {:label {:type "string"}
+                                                             :data {:type "array"
+                                                                    :items {}
+                                                                    :description "Array of numbers, or array of {x,y} objects for scatter/bubble"}}
+                                                :required ["data"]}
+                                        :description "One or more data series"}
+                             :x-label {:type "string"
+                                       :description "X-axis label"}
+                             :y-label {:type "string"
+                                       :description "Y-axis label"}
+                             :section {:type "string"
+                                       :description "Optional board section to place the chart in"}}
+                :required ["type" "datasets"]}})
+
 (defn all-tool-definitions []
-  [board-write board-section board-clear record-vocabulary mark-reviewed set-user-level])
+  [board-write board-section board-clear board-chart record-vocabulary mark-reviewed set-user-level])
 
 (defn parse-function-call [output-item]
   {:name (:name output-item)
