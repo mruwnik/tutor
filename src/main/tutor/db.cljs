@@ -5,7 +5,8 @@
    :name ""
    :api-key nil
    :voice "marin"
-   :language ""
+   :topic ""
+   :speed "normal"
    :system-prompt ""
    :mcp-servers []
    :user-level nil

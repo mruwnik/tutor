@@ -5,6 +5,11 @@
 (def voice-options
   ["alloy" "ash" "ballad" "coral" "echo" "sage" "shimmer" "verse" "marin" "cedar"])
 
+(def speed-options
+  [["slow" "Slow — clear and deliberate"]
+   ["normal" "Normal — conversational pace"]
+   ["fast" "Fast — natural native speed"]])
+
 (defn mcp-server-list [servers on-change]
   (let [new-url (r/atom "")]
     (fn [servers on-change]
@@ -39,9 +44,15 @@
         [:input {:value (:name p)
                  :on-change #(rf/dispatch [:profile/update profile-id :name (.. % -target -value)])}]]
        [:div.field
-        [:label.label "Language"]
-        [:input {:value (:language p)
-                 :on-change #(rf/dispatch [:profile/update profile-id :language (.. % -target -value)])}]]
+        [:label.label "Topic"]
+        [:input {:value (:topic p)
+                 :on-change #(rf/dispatch [:profile/update profile-id :topic (.. % -target -value)])}]]
+       [:div.field
+        [:label.label "Speed"]
+        [:select {:value (or (:speed p) "normal")
+                  :on-change #(rf/dispatch [:profile/update profile-id :speed (.. % -target -value)])}
+         (for [[val label] speed-options]
+           ^{:key val} [:option {:value val} label])]]
        [:div.field
         [:label.label "Voice"]
         [:select {:value (:voice p)

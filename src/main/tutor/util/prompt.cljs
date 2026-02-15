@@ -1,11 +1,17 @@
 (ns tutor.util.prompt
   (:require [clojure.string :as str]))
 
-(defn- base-prompt [language]
-  (str "You are a language tutor helping a student learn " language ". "
+(defn- base-prompt [topic]
+  (str "You are a tutor helping a student learn " topic ". "
        "Converse naturally, correct mistakes gently, and teach new concepts "
        "as they arise. You have a blackboard visible to the student — use it "
-       "actively to write words, grammar notes, conjugation tables, and examples."))
+       "actively to write key concepts, examples, diagrams, and notes."))
+
+(defn- speed-section [speed]
+  (case speed
+    "slow"   "\n\nSpeak slowly and clearly. Pause between sentences. Use simple phrasing."
+    "fast"   "\n\nSpeak at a natural, brisk pace like a native speaker would."
+    nil))
 
 (defn- level-section [level]
   (if level
@@ -36,7 +42,8 @@
        "\n- Use set_user_level after determining the student's proficiency."))
 
 (defn build-system-prompt [profile due-words]
-  (str (base-prompt (:language profile))
+  (str (base-prompt (:topic profile))
+       (speed-section (:speed profile))
        (level-section (:user-level profile))
        (custom-section (:system-prompt profile))
        (vocab-section due-words)

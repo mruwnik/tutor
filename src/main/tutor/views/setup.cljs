@@ -6,7 +6,7 @@
   (let [key-val (r/atom "")]
     (fn []
       [:div.setup-step
-       [:h2 "Welcome to Language Tutor"]
+       [:h2 "Welcome to Tutor"]
        [:p.setup-desc "Enter your OpenAI API key to get started. "
         "Your key is stored locally in this browser and never sent anywhere except OpenAI."]
        [:div.field
@@ -22,31 +22,31 @@
         "Continue"]])))
 
 (defn profile-step []
-  (let [form (r/atom {:name "" :language "" :custom-prompt ""})]
+  (let [form (r/atom {:name "" :topic "" :custom-prompt ""})]
     (fn []
       [:div.setup-step
        [:h2 "Create Your First Profile"]
-       [:p.setup-desc "Each profile is a learning context — a language and goal."]
+       [:p.setup-desc "Each profile is a learning context — a topic, language, skill, or anything you want to learn."]
        [:div.field
-        [:label.label "What are you learning?"]
+        [:label.label "What do you want to learn?"]
         [:input {:type "text"
-                 :placeholder "e.g., Japanese"
-                 :value (:language @form)
-                 :on-change #(swap! form assoc :language (.. % -target -value))}]]
+                 :placeholder "e.g., Japanese, guitar theory, organic chemistry..."
+                 :value (:topic @form)
+                 :on-change #(swap! form assoc :topic (.. % -target -value))}]]
        [:div.field
         [:label.label "Profile name"]
         [:input {:type "text"
-                 :placeholder "e.g., Japanese Conversation"
+                 :placeholder "e.g., Japanese Conversation, Music Theory"
                  :value (:name @form)
                  :on-change #(swap! form assoc :name (.. % -target -value))}]]
        [:div.field
         [:label.label "Any specific focus? (optional)"]
-        [:textarea {:placeholder "e.g., Business vocabulary, casual speech, JLPT N3 prep..."
+        [:textarea {:placeholder "e.g., Business vocabulary, jazz harmony, reaction mechanisms..."
                     :value (:custom-prompt @form)
                     :on-change #(swap! form assoc :custom-prompt (.. % -target -value))}]]
-       [:button.primary {:on-click #(when (and (seq (:name @form)) (seq (:language @form)))
+       [:button.primary {:on-click #(when (and (seq (:name @form)) (seq (:topic @form)))
                                       (rf/dispatch [:setup/create-profile @form]))
-                         :disabled (or (empty? (:name @form)) (empty? (:language @form)))}
+                         :disabled (or (empty? (:name @form)) (empty? (:topic @form)))}
         "Start Learning"]])))
 
 (defn setup-wizard []

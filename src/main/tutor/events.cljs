@@ -102,13 +102,14 @@
 
 (rf/reg-event-fx
  :setup/create-profile
- (fn [{:keys [db]} [_ {:keys [name language custom-prompt]}]]
+ (fn [{:keys [db]} [_ {:keys [name topic language custom-prompt]}]]
    (let [id (str (random-uuid))
          profile {:id id
                   :name name
                   :api-key nil
                   :voice "marin"
-                  :language language
+                  :topic (or topic language "")
+                  :speed "normal"
                   :system-prompt (or custom-prompt "")
                   :mcp-servers []
                   :user-level nil
@@ -289,7 +290,7 @@
          item (srs/make-vocab-item {:word word
                                     :translation translation
                                     :context (or context "")
-                                    :language (:language profile)
+                                    :language (:topic profile)
                                     :profile-id profile-id})]
      (merge
       {:db (-> db

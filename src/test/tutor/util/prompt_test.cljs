@@ -4,7 +4,7 @@
 
 (deftest test-build-prompt-basic
   (testing "Builds prompt with language and unknown level"
-    (let [profile {:language "Japanese" :system-prompt "" :user-level nil}
+    (let [profile {:topic "Japanese" :system-prompt "" :user-level nil}
           result (prompt/build-system-prompt profile [])]
       (is (string? result))
       (is (re-find #"Japanese" result))
@@ -12,14 +12,14 @@
 
 (deftest test-build-prompt-with-level
   (testing "Includes known level"
-    (let [profile {:language "Spanish" :system-prompt "" :user-level "B1"}
+    (let [profile {:topic "Spanish" :system-prompt "" :user-level "B1"}
           result (prompt/build-system-prompt profile [])]
       (is (re-find #"B1" result))
       (is (nil? (re-find #"[Aa]ssess" result))))))
 
 (deftest test-build-prompt-with-custom-instructions
   (testing "Includes user's custom prompt"
-    (let [profile {:language "French"
+    (let [profile {:topic "French"
                    :system-prompt "Focus on cooking vocabulary"
                    :user-level "A2"}
           result (prompt/build-system-prompt profile [])]
@@ -27,7 +27,7 @@
 
 (deftest test-build-prompt-with-due-words
   (testing "Includes due vocabulary words"
-    (let [profile {:language "Japanese" :system-prompt "" :user-level "A1"}
+    (let [profile {:topic "Japanese" :system-prompt "" :user-level "A1"}
           due [{:word "食べる" :translation "to eat" :context "お寿司を食べましたか"}
                {:word "飲む" :translation "to drink" :context ""}]
           result (prompt/build-system-prompt profile due)]
@@ -37,6 +37,6 @@
 
 (deftest test-build-prompt-empty-due-words
   (testing "No due words section when list is empty"
-    (let [profile {:language "Japanese" :system-prompt "" :user-level "A1"}
+    (let [profile {:topic "Japanese" :system-prompt "" :user-level "A1"}
           result (prompt/build-system-prompt profile [])]
       (is (nil? (re-find #"due for.*review" result))))))
