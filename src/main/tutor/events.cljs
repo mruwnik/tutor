@@ -59,6 +59,39 @@
               (update-in [:vocab :by-profile profile-id] conj item))
       :idb/put {:item item}})))
 
+;; -- Profile Management --
+
+(rf/reg-event-fx
+ :profile/update
+ (fn [{:keys [db]} [_ profile-id key value]]
+   {:db (assoc-in db [:profiles profile-id key] value)
+    :dispatch [:persist!]}))
+
+(rf/reg-event-fx
+ :profile/delete
+ (fn [{:keys [db]} [_ profile-id]]
+   (let [profiles (dissoc (:profiles db) profile-id)
+         new-active (when (= profile-id (get-in db [:global :active-profile-id]))
+                      (ffirst profiles))]
+     {:db (-> db
+              (assoc :profiles profiles)
+              (cond-> new-active (assoc-in [:global :active-profile-id] new-active)))
+      :dispatch [:persist!]})))
+
+(rf/reg-event-fx
+ :profile/switch
+ (fn [{:keys [db]} [_ profile-id]]
+   {:db (assoc-in db [:global :active-profile-id] profile-id)
+    :dispatch-n [[:persist!]
+                 [:disconnect]
+                 [:vocab/load-for-profile profile-id]]}))
+
+(rf/reg-event-fx
+ :global/update-api-key
+ (fn [{:keys [db]} [_ key]]
+   {:db (assoc-in db [:global :api-key] key)
+    :dispatch [:persist!]}))
+
 ;; -- Setup --
 
 (rf/reg-event-fx
