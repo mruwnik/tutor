@@ -55,3 +55,29 @@
               (update-in [:vocab :current-session] conj item)
               (update-in [:vocab :by-profile profile-id] conj item))
       :idb/put {:item item}})))
+
+;; -- Setup --
+
+(rf/reg-event-fx
+ :setup/save-api-key
+ (fn [{:keys [db]} [_ api-key]]
+   {:db (assoc-in db [:global :api-key] api-key)
+    :dispatch [:persist!]}))
+
+(rf/reg-event-fx
+ :setup/create-profile
+ (fn [{:keys [db]} [_ {:keys [name language custom-prompt]}]]
+   (let [id (str (random-uuid))
+         profile {:id id
+                  :name name
+                  :api-key nil
+                  :voice "marin"
+                  :language language
+                  :system-prompt (or custom-prompt "")
+                  :mcp-servers []
+                  :user-level nil
+                  :created-at (.toISOString (js/Date.))}]
+     {:db (-> db
+              (assoc-in [:profiles id] profile)
+              (assoc-in [:global :active-profile-id] id))
+      :dispatch [:persist!]})))
