@@ -80,45 +80,48 @@
           [:span (:user-level p)]])])))
 
 (defn settings-modal []
-  (let [show @(rf/subscribe [:show-settings])
-        profiles @(rf/subscribe [:profiles])
-        active-id @(rf/subscribe [:active-profile-id])
-        global @(rf/subscribe [:global])
-        editing (r/atom active-id)]
-    (when show
-      (fn []
-        [:div.modal-overlay {:on-click #(rf/dispatch [:set-ui :show-settings false])}
-         [:div.modal {:on-click #(.stopPropagation %)}
-          [:div.modal-header
-           [:h2 "Settings"]
-           [:button.secondary {:on-click #(rf/dispatch [:set-ui :show-settings false])} "Close"]]
-          [:div.modal-body
-           [:div.field
-            [:label.label "Global API Key"]
-            [:input {:type "password"
-                     :value (:api-key global)
-                     :on-change #(rf/dispatch [:global/update-api-key (.. % -target -value)])}]]
-           [:hr]
-           [:h3 "Profiles"]
-           [:div.profile-tabs
-            (for [[id p] profiles]
-              ^{:key id}
-              [:button {:class (str "secondary " (when (= id @editing) "active"))
-                        :on-click #(reset! editing id)}
-               (:name p)])
-            [:button.secondary
-             {:on-click #(rf/dispatch [:setup/create-profile
-                                       {:name "New Profile" :language ""}])}
-             "+"]]
-           (when @editing
-             [profile-editor @editing])
-           [:div.profile-actions
-            [:button.secondary
-             {:on-click #(when (not= @editing active-id)
-                           (rf/dispatch [:profile/switch @editing]))}
-             "Switch to This Profile"]
-            [:button.secondary.danger
-             {:on-click #(when (> (count profiles) 1)
-                           (rf/dispatch [:profile/delete @editing])
-                           (reset! editing (first (keys (dissoc profiles @editing)))))}
-             "Delete Profile"]]]]]))))
+  (let [editing (r/atom nil)]
+    (fn []
+      (let [show @(rf/subscribe [:show-settings])
+            profiles @(rf/subscribe [:profiles])
+            active-id @(rf/subscribe [:active-profile-id])
+            global @(rf/subscribe [:global])]
+        (when (and (nil? @editing) active-id)
+          (reset! editing active-id))
+        (when show
+          [:div.modal-overlay {:on-click #(rf/dispatch [:set-ui :show-settings false])}
+           [:div.modal {:on-click #(.stopPropagation %)}
+            [:div.modal-header
+             [:h2 "Settings"]
+             [:button.secondary {:on-click #(rf/dispatch [:set-ui :show-settings false])} "Close"]]
+            [:div.modal-body
+             [:div.field
+              [:label.label "Global API Key"]
+              [:input {:type "password"
+                       :value (:api-key global)
+                       :on-change #(rf/dispatch [:global/update-api-key (.. % -target -value)])}]]
+             [:hr]
+             [:h3 "Profiles"]
+             [:div.profile-tabs
+              (for [[id p] profiles]
+                ^{:key id}
+                [:button {:class (str "secondary " (when (= id @editing) "active"))
+                          :on-click #(reset! editing id)}
+                 (:name p)])
+              [:button.secondary
+               {:on-click #(rf/dispatch [:setup/create-profile
+                                         {:name "New Profile" :topic ""}])}
+               "+"]]
+             (when @editing
+               [profile-editor @editing])
+             [:div.profile-actions
+              [:button.secondary
+               {:on-click #(when (not= @editing active-id)
+                             (rf/dispatch [:profile/switch @editing]))}
+               "Switch to This Profile"]
+              [:button.secondary.danger
+               {:on-click #(when (> (count profiles) 1)
+                             (rf/dispatch [:profile/delete @editing])
+                             (reset! editing (first (keys (dissoc profiles @editing)))))}
+               "Delete Profile"]]]]])))))
+
