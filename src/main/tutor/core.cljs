@@ -1,16 +1,13 @@
 (ns tutor.core
   (:require [reagent.dom :as rdom]
-            [re-frame.core :as rf]))
-
-(rf/reg-event-db :initialize (fn [_ _] {}))
-(rf/reg-sub :app-state (fn [db _] :ready))
-
-(defn root []
-  [:div "Language Tutor"])
+            [re-frame.core :as rf]
+            [tutor.events]
+            [tutor.subs]
+            [tutor.views.app :as app]))
 
 (defn mount-root []
   (rf/clear-subscription-cache!)
-  (rdom/render [root]
+  (rdom/render [app/root]
                (.getElementById js/document "app")))
 
 (defn init []
