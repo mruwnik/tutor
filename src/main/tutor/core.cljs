@@ -5,7 +5,9 @@
             [tutor.subs]
             [tutor.fx.storage]
             [tutor.fx.idb]
-            [tutor.fx.rtc]
+            [tutor.util.provider]
+            [tutor.fx.openai]
+            [tutor.fx.gemini]
             [tutor.views.app :as app]))
 
 (defn mount-root []

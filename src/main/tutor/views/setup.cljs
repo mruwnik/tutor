@@ -3,22 +3,32 @@
             [re-frame.core :as rf]))
 
 (defn api-key-step [on-next]
-  (let [key-val (r/atom "")]
+  (let [openai-key (r/atom "")
+        google-key (r/atom "")]
     (fn []
       [:div.setup-step
        [:h2 "Welcome to Tutor"]
-       [:p.setup-desc "Enter your OpenAI API key to get started. "
-        "Your key is stored locally in this browser and never sent anywhere except OpenAI."]
+       [:p.setup-desc "Enter at least one API key to get started. "
+        "Your keys are stored locally in this browser."]
        [:div.field
         [:label.label "OpenAI API Key"]
         [:input {:type "password"
                  :placeholder "sk-..."
-                 :value @key-val
-                 :on-change #(reset! key-val (.. % -target -value))}]]
-       [:button.primary {:on-click #(when (seq @key-val)
-                                      (rf/dispatch [:setup/save-api-key @key-val])
+                 :value @openai-key
+                 :on-change #(reset! openai-key (.. % -target -value))}]]
+       [:div.field
+        [:label.label "Google API Key"]
+        [:input {:type "password"
+                 :placeholder "AIza..."
+                 :value @google-key
+                 :on-change #(reset! google-key (.. % -target -value))}]]
+       [:button.primary {:on-click #(do
+                                      (when (seq @openai-key)
+                                        (rf/dispatch [:setup/save-api-key :openai @openai-key]))
+                                      (when (seq @google-key)
+                                        (rf/dispatch [:setup/save-api-key :google @google-key]))
                                       (on-next))
-                         :disabled (empty? @key-val)}
+                         :disabled (and (empty? @openai-key) (empty? @google-key))}
         "Continue"]])))
 
 (defn profile-step []
