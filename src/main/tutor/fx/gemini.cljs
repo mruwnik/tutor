@@ -138,10 +138,11 @@
 
     (set! (.-onopen ws)
           (fn [_]
+            (js/console.log "Gemini WS opened, sending setup for model:" model)
             (.send ws (js/JSON.stringify
                        (clj->js
                         {:setup
-                         {:model model
+                         {:model (str "models/" model)
                           :generationConfig
                           {:responseModalities ["AUDIO"]
                            :speechConfig
@@ -155,9 +156,7 @@
                           {:slidingWindow {}}
                           :sessionResumption {}}})))))
 
-    (set! (.-onmessage ws)
-          (fn [e]
-            (let [msg (js->clj (js/JSON.parse (.-data e)) :keywordize-keys true)]
+    (letfn [(handle-parsed [msg]
               (if (:setupComplete msg)
                 (let [playback-ctx (js/AudioContext. #js {:sampleRate 24000})
                       audio-state {:audio-ctx playback-ctx
@@ -169,9 +168,8 @@
                                  b64 (array-buffer->base64 (.-buffer int16-data))]
                              (.send ws (js/JSON.stringify
                                         (clj->js {:realtimeInput
-                                                  {:mediaChunks
-                                                   [{:mimeType "audio/pcm;rate=16000"
-                                                     :data b64}]}}))))))
+                                                  {:audio {:mimeType "audio/pcm;rate=16000"
+                                                           :data b64}}}))))))
                        (fn [err]
                          (rf/dispatch [:session/error (str "Mic access failed: " err)])))
                       (.then (fn [mic]
@@ -181,19 +179,45 @@
                                            :mic mic}]
                                  (reset! conn-atom conn)
                                  (rf/dispatch [:session/connected :gemini conn]))))))
-
                 (when @conn-atom
                   (handle-server-message msg
                                          (:audio-state @conn-atom)
-                                         resumption-handle))))))
+                                         resumption-handle))))]
+
+      (set! (.-onmessage ws)
+            (fn [e]
+              (let [data (.-data e)]
+                (if (string? data)
+                  (when-let [msg (try (js->clj (js/JSON.parse data) :keywordize-keys true)
+                                      (catch js/Error err
+                                        (js/console.warn "Gemini WS parse error:" err)
+                                        nil))]
+                    (handle-parsed msg))
+                  ;; Blob — read as text first
+                  (-> (.text data)
+                      (.then (fn [text]
+                               (when-let [msg (try (js->clj (js/JSON.parse text) :keywordize-keys true)
+                                                   (catch js/Error err
+                                                     (js/console.warn "Gemini WS parse error:" err)
+                                                     nil))]
+                                 (handle-parsed msg))))))))))
 
     (set! (.-onerror ws)
-          (fn [_]
+          (fn [e]
+            (js/console.error "Gemini WS error:" e)
             (rf/dispatch [:session/error "Gemini WebSocket error"])))
 
     (set! (.-onclose ws)
-          (fn [_]
-            (rf/dispatch [:session/error "Gemini session ended"])))))
+          (fn [e]
+            (let [code (.-code e)
+                  reason (.-reason e)]
+              (js/console.warn "Gemini WS closed:" code reason)
+              ;; Don't dispatch error if we closed it intentionally (code 1000)
+              (when (not= code 1000)
+                (rf/dispatch [:session/error
+                              (str "Gemini session ended (code " code
+                                   (when (seq reason) (str ": " reason))
+                                   ")")])))))))
 
 (defn send-event [conn event]
   (when-let [ws (:ws conn)]
