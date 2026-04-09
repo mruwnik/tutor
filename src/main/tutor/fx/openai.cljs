@@ -1,5 +1,6 @@
-(ns tutor.fx.rtc
-  (:require [re-frame.core :as rf]))
+(ns tutor.fx.openai
+  (:require [re-frame.core :as rf]
+            [tutor.util.provider :as provider]))
 
 (defn- check-response [response]
   (if (.-ok response)
@@ -20,37 +21,53 @@
       (.then #(.json %))
       (.then (fn [^js data] (.. data -client_secret -value)))))
 
+(defn- normalize-server-event
+  "Translate OpenAI server event to canonical event dispatch."
+  [event]
+  (case (:type event)
+    "session.created"                     [:session/ready event]
+    "session.updated"                     [:session/ready event]
+    "input_audio_buffer.speech_started"   [:speech-started]
+    "input_audio_buffer.speech_stopped"   [:speech-stopped]
+    "response.created"                    [:response-started]
+    "response.audio_transcript.delta"     [:transcript-delta event]
+    "conversation.item.input_audio_transcription.completed" [:user-transcript event]
+    "response.done"                       [:response-done event]
+    "error"                               [:session/error (get-in event [:error :message] "Unknown error")]
+    nil))
+
+(defn- translate-outbound
+  "Translate canonical outbound event to OpenAI wire format."
+  [event]
+  (case (:type event)
+    :tool-result {:type "conversation.item.create"
+                  :item {:type "function_call_output"
+                         :call_id (:call-id event)
+                         :output (js/JSON.stringify (clj->js (:output event)))}}
+    :response-create {:type "response.create"}
+    nil))
+
 (defn- setup-peer-connection [ephemeral-token session-config on-event on-connected on-error]
   (let [pc (js/RTCPeerConnection.)
         audio-el (doto (js/document.createElement "audio")
                    (set! -autoplay true))]
-
-    ;; Remote audio from model
     (set! (.-ontrack pc)
           (fn [e] (set! (.-srcObject audio-el) (aget (.-streams e) 0))))
-
-    ;; Local mic input
     (-> (js/navigator.mediaDevices.getUserMedia #js {:audio true})
         (.then (fn [ms]
                  (.addTrack pc (.at (.getTracks ms) 0) ms)
-
-                 ;; Data channel for events
                  (let [dc (.createDataChannel pc "oai-events")]
                    (set! (.-onopen dc)
                          (fn [_]
-                           ;; Send full session config once channel is open
                            (.send dc (js/JSON.stringify
                                       (clj->js {:type "session.update"
                                                 :session session-config})))
                            (on-connected pc dc audio-el)))
-
                    (set! (.-onmessage dc)
                          (fn [e]
                            (let [event (js->clj (js/JSON.parse (.-data e))
                                                 :keywordize-keys true)]
                              (on-event event)))))
-
-                 ;; SDP exchange
                  (-> (.createOffer pc)
                      (.then (fn [offer]
                               (.setLocalDescription pc offer)
@@ -65,31 +82,38 @@
                               (.setRemoteDescription pc #js {:type "answer" :sdp sdp}))))))
         (.catch on-error))))
 
-(rf/reg-fx
- :rtc/connect
- (fn [{:keys [api-key session-config]}]
-   (-> (fetch-ephemeral-token api-key (:model session-config) (:voice session-config))
-       (.then (fn [token]
-                (setup-peer-connection
-                 token
-                 session-config
-                 (fn [event] (rf/dispatch [:rtc/server-event event]))
-                 (fn [pc dc audio-el] (rf/dispatch [:rtc/connected pc dc audio-el]))
-                 (fn [err] (rf/dispatch [:rtc/error (str err)])))))
-       (.catch (fn [err] (rf/dispatch [:rtc/error (str err)]))))))
+;; -- Provider implementation --
 
-(rf/reg-fx
- :rtc/send
- (fn [{:keys [dc event]}]
-   (when dc
-     (.send dc (js/JSON.stringify (clj->js event))))))
+(defn connect [{:keys [api-key session-config]}]
+  (-> (fetch-ephemeral-token api-key (:model session-config) (:voice session-config))
+      (.then (fn [token]
+               (setup-peer-connection
+                token
+                session-config
+                (fn [event]
+                  (when-let [dispatch (normalize-server-event event)]
+                    (rf/dispatch dispatch)))
+                (fn [pc dc audio-el]
+                  (rf/dispatch [:session/connected :openai {:pc pc :dc dc :audio-el audio-el}]))
+                (fn [err]
+                  (rf/dispatch [:session/error (str err)])))))
+      (.catch (fn [err] (rf/dispatch [:session/error (str err)])))))
 
-(rf/reg-fx
- :rtc/disconnect
- (fn [{:keys [pc dc audio-el]}]
-   (when dc (.close dc))
-   (when audio-el
-     (when-let [src (.-srcObject audio-el)]
-       (doseq [track (.getTracks src)] (.stop track)))
-     (.remove audio-el))
-   (when pc (.close pc))))
+(defn send-event [conn event]
+  (when-let [dc (:dc conn)]
+    (when-let [wire (translate-outbound event)]
+      (.send dc (js/JSON.stringify (clj->js wire))))))
+
+(defn disconnect [conn]
+  (when-let [dc (:dc conn)] (.close dc))
+  (when-let [audio-el (:audio-el conn)]
+    (when-let [src (.-srcObject audio-el)]
+      (doseq [track (.getTracks src)] (.stop track)))
+    (.remove audio-el))
+  (when-let [pc (:pc conn)] (.close pc)))
+
+;; -- Register --
+
+(provider/register! :openai {:connect    connect
+                             :send       send-event
+                             :disconnect disconnect})
