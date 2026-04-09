@@ -1,15 +1,8 @@
 (ns tutor.views.settings
   (:require [reagent.core :as r]
             [re-frame.core :as rf]
-            [tutor.util.tools :as tools]))
-
-(def voice-options
-  ["alloy" "ash" "ballad" "coral" "echo" "sage" "shimmer" "verse" "marin" "cedar"])
-
-(def model-options
-  [["gpt-realtime"       "gpt-realtime — smartest, GA"]
-   ["gpt-realtime-mini"  "gpt-realtime-mini — fast & cheap"]
-   ["gpt-4o-realtime-preview-2024-12-17" "gpt-4o-realtime-preview — legacy (deprecated)"]])
+            [tutor.util.tools :as tools]
+            [tutor.util.provider :as provider]))
 
 (def speed-options
   [["slow" "Slow — clear and deliberate"]
@@ -70,7 +63,8 @@
 
 (defn profile-editor [profile-id]
   (let [profile @(rf/subscribe [:profiles])
-        p (get profile profile-id)]
+        p (get profile profile-id)
+        effective-model (or (:model p) (get @(rf/subscribe [:global]) :model) "gpt-realtime")]
     (when p
       [:div.profile-editor
        [:h3 (:name p)]
@@ -95,7 +89,7 @@
                                 (rf/dispatch [:profile/update profile-id :voice
                                               (when (seq v) v)]))}
          [:option {:value ""} "Use global default"]
-         (for [v voice-options]
+         (for [v (provider/voices-for-model effective-model)]
            ^{:key v} [:option {:value v} v])]]
        [:div.field
         [:label.label "Model Override (optional)"]
@@ -104,19 +98,31 @@
                                 (rf/dispatch [:profile/update profile-id :model
                                               (when (seq v) v)]))}
          [:option {:value ""} "Use global default"]
-         (for [[val label] model-options]
-           ^{:key val} [:option {:value val} label])]]
+         [:optgroup {:label "OpenAI"}
+          (for [[val label _] (filter #(= :openai (nth % 2)) provider/model-options)]
+            ^{:key val} [:option {:value val} label])]
+         [:optgroup {:label "Google Gemini"}
+          (for [[val label _] (filter #(= :gemini (nth % 2)) provider/model-options)]
+            ^{:key val} [:option {:value val} label])]]]
        [:div.field
         [:label.label "Custom Instructions"]
         [:textarea {:value (:system-prompt p)
                     :on-change #(rf/dispatch [:profile/update profile-id :system-prompt (.. % -target -value)])}]]
        [:div.field
-        [:label.label "API Key Override (optional)"]
+        [:label.label "OpenAI API Key Override (optional)"]
         [:input {:type "password"
                  :placeholder "Uses global key if empty"
-                 :value (or (:api-key p) "")
+                 :value (or (:openai-api-key p) "")
                  :on-change #(let [v (.. % -target -value)]
-                               (rf/dispatch [:profile/update profile-id :api-key
+                               (rf/dispatch [:profile/update profile-id :openai-api-key
+                                             (when (seq v) v)]))}]]
+       [:div.field
+        [:label.label "Google API Key Override (optional)"]
+        [:input {:type "password"
+                 :placeholder "Uses global key if empty"
+                 :value (or (:google-api-key p) "")
+                 :on-change #(let [v (.. % -target -value)]
+                               (rf/dispatch [:profile/update profile-id :google-api-key
                                              (when (seq v) v)]))}]]
        [tool-toggles profile-id (or (:disabled-tools p) #{})]
        [mcp-server-list
@@ -144,22 +150,33 @@
              [:button.secondary {:on-click #(rf/dispatch [:set-ui :show-settings false])} "Close"]]
             [:div.modal-body
              [:div.field
-              [:label.label "Global API Key"]
+              [:label.label "OpenAI API Key"]
               [:input {:type "password"
-                       :value (:api-key global)
-                       :on-change #(rf/dispatch [:global/update :api-key (.. % -target -value)])}]]
+                       :value (:openai-api-key global)
+                       :on-change #(rf/dispatch [:global/update :openai-api-key (.. % -target -value)])}]]
              [:div.field
-              [:label.label "Default Voice"]
-              [:select {:value (or (:voice global) "verse")
-                        :on-change #(rf/dispatch [:global/update :voice (.. % -target -value)])}
-               (for [v voice-options]
-                 ^{:key v} [:option {:value v} v])]]
-             [:div.field
-              [:label.label "Default Model"]
-              [:select {:value (or (:model global) "gpt-realtime")
-                        :on-change #(rf/dispatch [:global/update :model (.. % -target -value)])}
-               (for [[val label] model-options]
-                 ^{:key val} [:option {:value val} label])]]
+              [:label.label "Google API Key"]
+              [:input {:type "password"
+                       :value (:google-api-key global)
+                       :on-change #(rf/dispatch [:global/update :google-api-key (.. % -target -value)])}]]
+             (let [effective-model (or (:model global) "gpt-realtime")]
+               [:<>
+                [:div.field
+                 [:label.label "Default Voice"]
+                 [:select {:value (or (:voice global) (provider/default-voice-for-model effective-model))
+                           :on-change #(rf/dispatch [:global/update :voice (.. % -target -value)])}
+                  (for [v (provider/voices-for-model effective-model)]
+                    ^{:key v} [:option {:value v} v])]]
+                [:div.field
+                 [:label.label "Default Model"]
+                 [:select {:value effective-model
+                           :on-change #(rf/dispatch [:global/update :model (.. % -target -value)])}
+                  [:optgroup {:label "OpenAI"}
+                   (for [[val label _] (filter #(= :openai (nth % 2)) provider/model-options)]
+                     ^{:key val} [:option {:value val} label])]
+                  [:optgroup {:label "Google Gemini"}
+                   (for [[val label _] (filter #(= :gemini (nth % 2)) provider/model-options)]
+                     ^{:key val} [:option {:value val} label])]]]])
              [:hr]
              [:h3 "Profiles"]
              [:div.profile-tabs
