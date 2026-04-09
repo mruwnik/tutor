@@ -3,7 +3,8 @@
 
 ;; -- Global --
 (rf/reg-sub :global (fn [db _] (:global db)))
-(rf/reg-sub :api-key (fn [db _] (get-in db [:global :api-key])))
+(rf/reg-sub :openai-api-key (fn [db _] (get-in db [:global :openai-api-key])))
+(rf/reg-sub :google-api-key (fn [db _] (get-in db [:global :google-api-key])))
 (rf/reg-sub :active-profile-id (fn [db _] (get-in db [:global :active-profile-id])))
 
 ;; -- Profiles --
@@ -17,11 +18,11 @@
    (get profiles id)))
 
 (rf/reg-sub
- :effective-api-key
- :<- [:active-profile]
- :<- [:api-key]
- (fn [[profile global-key] _]
-   (or (:api-key profile) global-key)))
+ :has-any-api-key
+ :<- [:openai-api-key]
+ :<- [:google-api-key]
+ (fn [[openai google] _]
+   (or (seq openai) (seq google))))
 
 ;; -- Session --
 (rf/reg-sub :session (fn [db _] (:session db)))
@@ -53,10 +54,10 @@
 
 (rf/reg-sub
  :app-state
- :<- [:api-key]
+ :<- [:has-any-api-key]
  :<- [:active-profile-id]
- (fn [[api-key profile-id] _]
+ (fn [[has-key profile-id] _]
    (cond
-     (nil? api-key) :needs-setup
+     (not has-key) :needs-setup
      (nil? profile-id) :needs-setup
      :else :ready)))
