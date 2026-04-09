@@ -1,9 +1,10 @@
 (ns tutor.events
-  (:require [re-frame.core :as rf]
+  (:require [clojure.string :as str]
+            [re-frame.core :as rf]
             [tutor.db :as db]
             [tutor.fx.storage]
             [tutor.fx.idb]
-            [tutor.fx.rtc]
+            [tutor.util.provider :as provider]
             [tutor.util.srs :as srs]
             [tutor.util.prompt :as prompt]
             [tutor.util.tools :as tools]))
@@ -18,8 +19,10 @@
               (-> db/default-db
                   (assoc :global (or (:global stored-state) (:global db/default-db)))
                   (assoc :profiles (or (:profiles stored-state) {})))
-              db/default-db)]
-     {:db db})))
+              db/default-db)
+         active-id (get-in db [:global :active-profile-id])]
+     (cond-> {:db db}
+       active-id (assoc :dispatch [:vocab/load-for-profile active-id])))))
 
 ;; -- Persistence --
 
@@ -42,7 +45,9 @@
  :vocab/load-for-profile
  (fn [_ [_ profile-id]]
    {:idb/load-profile-vocab {:profile-id profile-id
-                             :on-success [:vocab/loaded profile-id]}}))
+                             :on-success [:vocab/loaded profile-id]}
+    :idb/load-profile-summaries {:profile-id profile-id
+                                 :on-success [:summary/loaded profile-id]}}))
 
 (rf/reg-event-db
  :vocab/loaded
@@ -97,16 +102,20 @@
 
 (rf/reg-event-fx
  :global/update-api-key
- (fn [{:keys [db]} [_ key]]
-   {:db (assoc-in db [:global :api-key] key)
+ (fn [{:keys [db]} [_ provider key]]
+   {:db (assoc-in db [:global (case provider
+                                :openai :openai-api-key
+                                :google :google-api-key)] key)
     :dispatch [:persist!]}))
 
 ;; -- Setup --
 
 (rf/reg-event-fx
  :setup/save-api-key
- (fn [{:keys [db]} [_ api-key]]
-   {:db (assoc-in db [:global :api-key] api-key)
+ (fn [{:keys [db]} [_ provider api-key]]
+   {:db (assoc-in db [:global (case provider
+                                :openai :openai-api-key
+                                :google :google-api-key)] api-key)
     :dispatch [:persist!]}))
 
 (rf/reg-event-fx
@@ -115,7 +124,8 @@
    (let [id (str (random-uuid))
          profile {:id id
                   :name name
-                  :api-key nil
+                  :openai-api-key nil
+                  :google-api-key nil
                   :voice nil
                   :topic (or topic language "")
                   :speed "normal"
@@ -135,15 +145,23 @@
  :connect
  (fn [{:keys [db]} _]
    (let [profile (get-in db [:profiles (get-in db [:global :active-profile-id])])
-         api-key (or (:api-key profile) (get-in db [:global :api-key]))
          model (or (:model profile) (get-in db [:global :model]) "gpt-realtime")
+         prov (provider/model->provider model)
+         api-key (case prov
+                   :openai (or (:openai-api-key profile) (get-in db [:global :openai-api-key]))
+                   :gemini (or (:google-api-key profile) (get-in db [:global :google-api-key])))
+         voice (or (:voice profile) (get-in db [:global :voice]))
+         voice (if (some #{voice} (provider/voices-for-model model))
+                 voice
+                 (provider/default-voice-for-model model))
          due (srs/due-words (get-in db [:vocab :by-profile (:id profile)] []))
-         instructions (prompt/build-system-prompt profile due)
+         summaries (get-in db [:summaries :by-profile (:id profile)] [])
+         instructions (prompt/build-system-prompt profile due summaries)
          disabled (or (:disabled-tools profile) #{})
          enabled-tools (vec (remove #(disabled (:name %)) (tools/all-tool-definitions)))
          session-config {:model model
                          :modalities ["audio" "text"]
-                         :voice (or (:voice profile) (get-in db [:global :voice]) "verse")
+                         :voice voice
                          :input_audio_transcription {:model "whisper-1"}
                          :turn_detection {:type "semantic_vad"}
                          :instructions instructions
@@ -157,21 +175,26 @@
                                            token (assoc :client_secret token)))
                                        (:mcp-servers profile)))
                           session-config)]
-     {:db (assoc-in db [:session :status] :connecting)
-      :rtc/connect {:api-key api-key
-                    :session-config session-config}})))
+     {:db (assoc db :session {:status :connecting :provider prov :conn nil :error nil})
+      :session/connect {:provider prov
+                        :api-key api-key
+                        :model model
+                        :voice voice
+                        :instructions instructions
+                        :tools enabled-tools
+                        :session-config session-config}})))
 
 (rf/reg-event-db
- :rtc/connected
- (fn [db [_ pc dc audio-el]]
+ :session/connected
+ (fn [db [_ provider conn]]
    (-> db
-       (assoc :session {:status :connected :pc pc :dc dc :audio-el audio-el :error nil})
+       (assoc :session {:status :connected :provider provider :conn conn :error nil})
        (assoc :conversation {:items [] :is-speaking false :is-responding false})
        (assoc-in [:board :sections] [])
        (assoc-in [:vocab :current-session] []))))
 
 (rf/reg-event-db
- :rtc/error
+ :session/error
  (fn [db [_ error-msg]]
    (-> db
        (assoc-in [:session :status] :error)
@@ -180,32 +203,32 @@
 (rf/reg-event-fx
  :disconnect
  (fn [{:keys [db]} _]
-   {:db (assoc db :session {:status :disconnected :pc nil :dc nil :error nil})
-    :rtc/disconnect {:pc (get-in db [:session :pc])
-                     :dc (get-in db [:session :dc])
-                     :audio-el (get-in db [:session :audio-el])}}))
-
-;; -- Server Event Dispatcher --
-
-(rf/reg-event-fx
- :rtc/server-event
- (fn [{:keys [db]} [_ event]]
-   (case (:type event)
-     "session.created"                          {:dispatch [:session-ready event]}
-     "session.updated"                          {:dispatch [:session-ready event]}
-     "input_audio_buffer.speech_started"        {:db (assoc-in db [:conversation :is-speaking] true)}
-     "input_audio_buffer.speech_stopped"        {:db (assoc-in db [:conversation :is-speaking] false)}
-     "response.created"                         {:db (assoc-in db [:conversation :is-responding] true)}
-     "response.audio_transcript.delta"          {:dispatch [:transcript-delta event]}
-     "conversation.item.input_audio_transcription.completed"
-     {:dispatch [:user-transcript event]}
-     "response.done"                            {:dispatch [:response-done event]}
-     "error"                                    {:dispatch [:rtc/error (get-in event [:error :message] "Unknown error")]}
-     {})))
+   (let [items (get-in db [:conversation :items])
+         has-conversation (> (count items) 1)
+         provider (get-in db [:session :provider])
+         conn (get-in db [:session :conn])]
+     (cond-> {:db (assoc db :session {:status :disconnected :provider nil :conn nil :error nil})
+              :session/disconnect {:provider provider :conn conn}}
+       has-conversation (assoc :dispatch [:summary/generate])))))
 
 (rf/reg-event-db
- :session-ready
+ :session/ready
  (fn [db _] db))
+
+(rf/reg-event-db
+ :speech-started
+ (fn [db _]
+   (assoc-in db [:conversation :is-speaking] true)))
+
+(rf/reg-event-db
+ :speech-stopped
+ (fn [db _]
+   (assoc-in db [:conversation :is-speaking] false)))
+
+(rf/reg-event-db
+ :response-started
+ (fn [db _]
+   (assoc-in db [:conversation :is-responding] true)))
 
 (rf/reg-event-db
  :transcript-delta
@@ -245,18 +268,17 @@
 ;; -- Tool Call Handlers --
 
 (defn send-tool-result [db call-id output]
-  {:rtc/send {:dc (get-in db [:session :dc])
-              :event {:type "conversation.item.create"
-                      :item {:type "function_call_output"
-                             :call_id call-id
-                             :output (js/JSON.stringify (clj->js output))}}}
+  {:session/send {:provider (get-in db [:session :provider])
+                  :conn (get-in db [:session :conn])
+                  :event {:type :tool-result :call-id call-id :output output}}
    :dispatch-later [{:ms 50 :dispatch [:request-response]}]})
 
 (rf/reg-event-fx
  :request-response
  (fn [{:keys [db]} _]
-   {:rtc/send {:dc (get-in db [:session :dc])
-               :event {:type "response.create"}}}))
+   {:session/send {:provider (get-in db [:session :provider])
+                   :conn (get-in db [:session :conn])
+                   :event {:type :response-create}}}))
 
 (rf/reg-event-fx
  :handle-tool-call
@@ -269,11 +291,9 @@
      "record_vocabulary"  {:dispatch [:vocab/record args call-id]}
      "mark_reviewed"      {:dispatch [:vocab/mark-reviewed args call-id]}
      "set_user_level"     {:dispatch [:level/set args call-id]}
-     {:rtc/send {:dc (get-in db [:session :dc])
-                 :event {:type "conversation.item.create"
-                         :item {:type "function_call_output"
-                                :call_id call-id
-                                :output "{}"}}}})))
+     {:session/send {:provider (get-in db [:session :provider])
+                     :conn (get-in db [:session :conn])
+                     :event {:type :tool-result :call-id call-id :output {}}}})))
 
 ;; -- Board Tools --
 
@@ -371,4 +391,59 @@
        :dispatch [:persist!]}
       (send-tool-result db call-id {:status "ok" :level level})))))
 
+;; -- Conversation Summaries --
 
+(defn- transcript->text [items]
+  (->> items
+       (map (fn [{:keys [role transcript]}]
+              (str (name role) ": " transcript)))
+       (str/join "\n")))
+
+(rf/reg-fx
+ :summary/call-api
+ (fn [{:keys [api-key transcript on-success]}]
+   (-> (js/fetch "https://api.openai.com/v1/chat/completions"
+                 #js {:method "POST"
+                      :headers #js {"Authorization" (str "Bearer " api-key)
+                                    "Content-Type" "application/json"}
+                      :body (js/JSON.stringify
+                             (clj->js
+                              {:model "gpt-4o-mini"
+                               :messages [{:role "system"
+                                           :content "Summarize this tutoring conversation in 2-3 sentences. Focus on: what topics were covered, what the student learned or struggled with, and where to pick up next time. Be concise."}
+                                          {:role "user"
+                                           :content transcript}]
+                               :max_tokens 200}))})
+       (.then (fn [r] (.json r)))
+       (.then (fn [^js data]
+                (let [summary (.. data -choices (at 0) -message -content)]
+                  (rf/dispatch (conj on-success summary)))))
+       (.catch (fn [_])))))
+
+(rf/reg-event-fx
+ :summary/generate
+ (fn [{:keys [db]} _]
+   (let [items (get-in db [:conversation :items])
+         profile-id (get-in db [:global :active-profile-id])
+         api-key (or (get-in db [:profiles profile-id :openai-api-key])
+                     (get-in db [:global :openai-api-key]))]
+     (when (and (seq items) api-key)
+       {:summary/call-api {:api-key api-key
+                           :transcript (transcript->text items)
+                           :on-success [:summary/store profile-id]}}))))
+
+(rf/reg-event-fx
+ :summary/store
+ (fn [{:keys [db]} [_ profile-id text]]
+   (let [summary {:id (str (random-uuid))
+                  :profile-id profile-id
+                  :text text
+                  :timestamp (.getTime (js/Date.))}]
+     {:db (update-in db [:summaries :by-profile profile-id]
+                     (fnil conj []) summary)
+      :idb/put-summary {:summary summary}})))
+
+(rf/reg-event-db
+ :summary/loaded
+ (fn [db [_ profile-id summaries]]
+   (assoc-in db [:summaries :by-profile profile-id] summaries)))
