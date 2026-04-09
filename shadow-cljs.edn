@@ -10,7 +10,7 @@
         :asset-path "/js/compiled"
         :modules {:main {:init-fn tutor.core/init}}
         :devtools {:http-root "resources/public"
-                   :http-port 8080
+                   :http-port 9090
                    :after-load tutor.core/mount-root}}
 
   :test {:target :node-test

@@ -131,7 +131,7 @@
   "Set up AudioWorklet mic capture. Returns promise of {:audio-ctx :media-stream :worklet-node}."
   [on-pcm-chunk on-error]
   (-> (let [audio-ctx (js/AudioContext. #js {:sampleRate 16000})]
-        (-> (.addModule (.-audioWorklet audio-ctx) "/js/pcm-processor.js")
+        (-> (.addModule (.-audioWorklet audio-ctx) "js/pcm-processor.js")
             (.then (fn []
                      (-> (js/navigator.mediaDevices.getUserMedia #js {:audio true})
                          (.then (fn [stream]

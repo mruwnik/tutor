@@ -41,14 +41,28 @@
        "\n- Use board_chart for x-y plots, scatter plots, bar charts, line graphs, etc."
        "\n  Pass structured data (type, labels, datasets) — not code."
        "\n- Use board_clear to clear the board or a section."
-       "\n- Use record_vocabulary when introducing words worth remembering."
+       "\n- Use record_vocabulary liberally — any time a new word, phrase, or grammar"
+       "\n  pattern comes up in conversation, the student asks what something means,"
+       "\n  struggles with a word, or you correct a mistake. Always include context."
        "\n- Use mark_reviewed when the student successfully uses a review word."
-       "\n- Use set_user_level after determining the student's proficiency."))
+       "\n- Use set_user_level after determining the student's proficiency."
+       "\n- When explaining grammar, pronunciation, or cultural context, write it on"
+       "\n  the blackboard so the student can read along while you speak."))
 
-(defn build-system-prompt [profile due-words]
+(defn- summaries-section [summaries]
+  (when (seq summaries)
+    (let [recent (take-last 3 summaries)]
+      (str "\n\nPrevious conversation summaries (most recent last):\n"
+           (->> recent
+                (map :text)
+                (str/join "\n---\n"))
+           "\n\nUse these to maintain continuity — reference prior topics naturally."))))
+
+(defn build-system-prompt [profile due-words summaries]
   (str (base-prompt (:topic profile))
        (speed-section (:speed profile))
        (level-section (:user-level profile))
        (custom-section (:system-prompt profile))
+       (summaries-section summaries)
        (vocab-section due-words)
        tool-instructions))
