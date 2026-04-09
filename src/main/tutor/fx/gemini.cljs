@@ -25,9 +25,16 @@
 
 (defn- array-buffer->base64 [buffer]
   (let [bytes (js/Uint8Array. buffer)
-        binary (reduce (fn [s i] (str s (.fromCharCode js/String (aget bytes i))))
-                       "" (range (.-length bytes)))]
-    (js/btoa binary)))
+        len (.-length bytes)
+        ;; Process in chunks of 8192 to avoid call stack limits on String.fromCharCode
+        chunk-size 8192]
+    (loop [i 0 parts #js []]
+      (if (< i len)
+        (let [end (min (+ i chunk-size) len)
+              slice (.subarray bytes i end)]
+          (.push parts (.apply js/String.fromCharCode nil slice))
+          (recur end parts))
+        (js/btoa (.join parts ""))))))
 
 (defn- base64->array-buffer [b64]
   (let [binary (js/atob b64)
@@ -41,7 +48,7 @@
 
 (defn- play-audio-chunk
   "Queue a PCM audio chunk for gapless playback."
-  [{:keys [audio-ctx next-play-time]} pcm-data sample-rate]
+  [{:keys [audio-ctx next-play-time active-sources]} pcm-data sample-rate]
   (let [float-data (int16->float32 (js/Int16Array. pcm-data))
         buffer (.createBuffer audio-ctx 1 (.-length float-data) sample-rate)
         channel (.getChannelData buffer 0)]
@@ -52,7 +59,17 @@
       (set! (.-buffer source) buffer)
       (.connect source (.-destination audio-ctx))
       (.start source play-at)
+      (set! (.-onended source) (fn [] (swap! active-sources disj source)))
+      (swap! active-sources conj source)
       (reset! next-play-time (+ play-at (.-duration buffer))))))
+
+(defn- cancel-playback
+  "Stop all queued audio sources immediately."
+  [{:keys [next-play-time active-sources]}]
+  (doseq [source @active-sources]
+    (try (.stop source) (catch js/Error _)))
+  (reset! active-sources #{})
+  (reset! next-play-time 0))
 
 ;; -- Gemini server event normalization --
 
@@ -60,7 +77,11 @@
   "Extract text deltas and audio from serverContent messages."
   [msg audio-state]
   (let [parts (get-in msg [:serverContent :modelTurn :parts])
-        turn-complete (get-in msg [:serverContent :turnComplete])]
+        turn-complete (get-in msg [:serverContent :turnComplete])
+        interrupted (get-in msg [:serverContent :interrupted])]
+    ;; Cancel queued audio on interruption
+    (when interrupted
+      (cancel-playback audio-state))
     (doseq [part parts]
       (when-let [text (:text part)]
         (rf/dispatch [:transcript-delta {:delta text}]))
@@ -160,7 +181,8 @@
               (if (:setupComplete msg)
                 (let [playback-ctx (js/AudioContext. #js {:sampleRate 24000})
                       audio-state {:audio-ctx playback-ctx
-                                   :next-play-time (atom 0)}]
+                                   :next-play-time (atom 0)
+                                   :active-sources (atom #{})}]
                   (-> (setup-mic-capture
                        (fn [float32-data]
                          (when (= (.-readyState ws) 1)
@@ -184,23 +206,21 @@
                                          (:audio-state @conn-atom)
                                          resumption-handle))))]
 
+      ;; Use arraybuffer for synchronous decoding (lower latency than Blob)
+      (set! (.-binaryType ws) "arraybuffer")
+
       (set! (.-onmessage ws)
             (fn [e]
-              (let [data (.-data e)]
-                (if (string? data)
-                  (when-let [msg (try (js->clj (js/JSON.parse data) :keywordize-keys true)
-                                      (catch js/Error err
-                                        (js/console.warn "Gemini WS parse error:" err)
-                                        nil))]
-                    (handle-parsed msg))
-                  ;; Blob — read as text first
-                  (-> (.text data)
-                      (.then (fn [text]
-                               (when-let [msg (try (js->clj (js/JSON.parse text) :keywordize-keys true)
-                                                   (catch js/Error err
-                                                     (js/console.warn "Gemini WS parse error:" err)
-                                                     nil))]
-                                 (handle-parsed msg))))))))))
+              (let [data (.-data e)
+                    text (if (string? data)
+                           data
+                           ;; ArrayBuffer — decode synchronously
+                           (.decode (js/TextDecoder.) data))]
+                (when-let [msg (try (js->clj (js/JSON.parse text) :keywordize-keys true)
+                                    (catch js/Error err
+                                      (js/console.warn "Gemini WS parse error:" err)
+                                      nil))]
+                  (handle-parsed msg))))))
 
     (set! (.-onerror ws)
           (fn [e]
