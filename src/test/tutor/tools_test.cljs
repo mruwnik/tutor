@@ -11,8 +11,8 @@
       (is (map? (:parameters tool)) (str (:name tool) " missing parameters")))))
 
 (deftest test-tool-count
-  (testing "Has all 6 built-in tools"
-    (is (= 6 (count (tools/all-tool-definitions))))))
+  (testing "Has all 7 built-in tools"
+    (is (= 7 (count (tools/all-tool-definitions))))))
 
 (deftest test-parse-function-call
   (testing "Parses function call from response output item"
