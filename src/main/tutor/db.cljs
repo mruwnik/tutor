@@ -3,26 +3,28 @@
 (def default-profile
   {:id nil
    :name ""
-   :api-key nil
+   :openai-api-key nil
+   :google-api-key nil
    :voice nil
    :model nil
    :topic ""
    :speed "normal"
    :system-prompt ""
-   :mcp-servers []           ; [{:url "..." :token nil}]
-   :disabled-tools #{}       ; set of tool name strings to exclude
+   :mcp-servers []
+   :disabled-tools #{}
    :user-level nil
    :created-at nil})
 
 (def default-db
-  {:global {:api-key nil
+  {:global {:openai-api-key nil
+            :google-api-key nil
             :voice "verse"
             :model "gpt-realtime"
             :active-profile-id nil}
    :profiles {}
    :session {:status :disconnected
-             :pc nil
-             :dc nil
+             :provider nil
+             :conn nil
              :error nil}
    :conversation {:items []
                   :is-speaking false
